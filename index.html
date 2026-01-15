@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kid‑Safe Word Prompter (PWA)</title>
+<meta name="theme-color" content="#0f172a" />
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  :root{ --bg:#0f172a; --panel:#0b1222; --ink:#e5e7eb; --muted:#94a3b8; --accent:#22c55e; --warn:#f59e0b; --danger:#ef4444; --btn:#1f2937; --btnHover:#374151; }
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;display:flex;flex-direction:column;gap:14px}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;background:#0b1120;border-bottom:1px solid #1f2937}
+  .timer{font-variant-numeric:tabular-nums;font-size:clamp(28px,5vw,42px);letter-spacing:1px}
+  .timer.warn{color:var(--warn)} .timer.critical{color:var(--danger)}
+  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .controls .group{display:flex;gap:6px;align-items:center}
+  select,input[type="number"]{background:var(--panel);color:var(--ink);border:1px solid #293245;padding:6px 8px;border-radius:8px;outline:none}
+  .btn{background:var(--btn);color:var(--ink);border:1px solid #2b3447;padding:10px 14px;border-radius:10px;cursor:pointer;font-weight:600;transition:.15s;background .15s ease, transform .02s ease;user-select:none}
+  .btn:hover{background:var(--btnHover)} .btn:active{transform:translateY(1px)}
+  .btn.accent{background:#14532d;border-color:#166534}.btn.accent:hover{background:#166534}
+  .btn.warn{background:#7c2d12;border-color:#b45309}.btn.warn:hover{background:#b45309}
+  .btn.ghost{background:transparent;border-color:#2b3447}
+  .score{display:flex;gap:14px;align-items:center;font-weight:700}
+  main{flex:1;display:grid;place-items:center;padding:10px}
+  .card{width:min(1200px,92vw);min-height:min(55vh,60vw);background:linear-gradient(180deg,#0d1224 0%, #0b1120 100%);border:1px solid #1f2937;border-radius:22px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:32px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .word{font-size:clamp(48px,12vw,140px);line-height:1.05;font-weight:800;letter-spacing:.5px}
+  .subtle{color:var(--muted);font-size:14px;margin-top:12px}
+  .actions{margin-top:28px;display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+  footer{padding:10px 16px;color:var(--muted);text-align:center;font-size:12px}
+  details{background:#0b1222;border:1px solid #1f2937;border-radius:12px;padding:8px 12px}
+  textarea{width:100%;min-height:140px;background:var(--panel);color:var(--ink);border:1px solid #293245;border-radius:8px;padding:8px}
+  .inline-help{color:var(--muted);font-size:12px}
+  .pill{padding:3px 8px;background:#1f2937;border-radius:999px;margin-left:6px;font-size:12px}
+  .msg{border-left:4px solid #334155;padding:8px 10px;border-radius:8px;background:#0a1020}
+  .msg.ok{border-color:#166534;background:#0b1a13}
+  .msg.warn{border-color:#b45309;background:#201407}
+  .msg.err{border-color:#ef4444;background:#220b0b}
+  .small{font-size:12px;color:var(--muted)}
+  .toggle{display:flex;align-items:center;gap:8px}
+  .toggle input{transform:scale(1.2)}
+</style>
+</head>
+<body>
+<header>
+  <div class="timer" id="timer">07:00</div>
+  <div class="controls">
+    <div class="group">
+      <label for="preset">Round length:</label>
+      <select id="preset" title="Choose a round length">
+        <option value="120">2 min</option>
+        <option value="300">5 min</option>
+        <option value="420" selected>7 min</option>
+        <option value="custom">Custom…</option>
+      </select>
+      <input id="customSecs" type="number" min="10" step="10" value="180" title="Custom seconds" style="width:90px; display:none">
+      <button class="btn" id="applyTime">Set</button>
+    </div>
+    <div class="group">
+      <button class="btn" id="startPause">Start</button>
+      <button class="btn ghost" id="reset">Reset</button>
+    </div>
+    <div class="score">
+      <span>Correct: <span id="correct">0</span></span>
+      <span class="pill">Passes: <span id="passes">0</span></span>
+      <span class="pill">Seen: <span id="seen">0</span></span>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="card">
+    <div class="word" id="word">Ready?</div>
+    <div class="subtle">Space = Pass, Enter = Correct, P = Pause/Resume. Kid‑Safe filtering is enabled.</div>
+    <div class="actions">
+      <button class="btn warn" id="passBtn" disabled>Pass</button>
+      <button class="btn accent" id="correctBtn" disabled>Correct</button>
+      <button class="btn ghost" id="nextBtn" disabled>Next</button>
+    </div>
+  </div>
+</main>
+<section style="padding:8px 16px; display:grid; gap:10px;">
+  <details open>
+    <summary><strong>Word list</strong> (kid‑safe by default; edit or paste your own)</summary>
+    <div class="toggle">
+      <input type="checkbox" id="kidSafe" checked>
+      <label for="kidSafe"><strong>Kid‑Safe Mode</strong> (recommended)</label>
+      <span class="small">Blocks explicit/profane/adult terms and non‑word characters; single words only.</span>
+    </div>
+    <div class="inline-help" style="margin:6px 0 10px">Enter <em>one word per line</em>. Empty lines are ignored. Click <strong>Load list</strong> to apply.</div>
+    <textarea id="wordInput"></textarea>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px;">
+      <button class="btn" id="loadWords">Load list</button>
+      <button class="btn ghost" id="shuffleList">Shuffle remaining</button>
+      <button class="btn ghost" id="resetSeen">Reset “seen”</button>
+      <span class="inline-help">Loaded: <span id="loadedCount">0</span> words</span>
+    </div>
+    <div id="filterReport" class="msg ok" style="margin-top:10px; display:none;"></div>
+  </details>
+</section>
+<footer>Kid‑Safe Prompter • PWA • Works offline • Install from your browser</footer>
+<script>
+const defaultWords = `
+apple\nbanana\norange\ngrape\npeach\npear\nlemon\nlime\ncherry\nstrawberry\nblueberry\nwatermelon\nmango\npineapple\ntomato\npotato\ncarrot\nonion\npepper\ncucumber\nlettuce\nspinach\nbroccoli\ncorn\nrice\nbread\ncheese\nmilk\nyogurt\negg\ncookie\ncake\npie\nmuffin\nwaffle\npancake\nsandwich\nsoup\nsalad\npizza\ntaco\nburrito\ntea\ncoffee\njuice\nwater\nsoda\nspoon\nfork\nknife\nplate\nbowl\ncup\nmug\nnapkin\ntable\nchair\ncouch\nlamp\nbook\npencil\nmarker\npaper\nphone\ncamera\nplant\nflower\ngarden\npark\nschool\noffice\nkitchen\ngarage\nwindow\ndoor\nstreet\nbridge\nforest\nmountain\nriver\nocean\ncloud\nrain\nsnow\nwind\nsun\nmoon\nstar\nsoccer\nbasketball\ntennis\ngolf\nmusic\npiano\nguitar\ndrum\nsmile\nlaugh\ndance\nrun\nwalk\njump\nread\nwrite\ndraw\npaint\nbuild\nclean\nwash\nfold\nopen\nclose\npush\npull\nthrow\ncatch\ndrive\nride\nwatch\nlisten\ntalk\nwhisper\nshout\nhappy\nsilly\nbright\nquiet\nsoft\nhard\nfast\nslow\nwarm\ncold\nred\nblue\ngreen\nyellow\npurple\npink\nblack\nwhite\ngray\nbrown\ncat\ndog\nbird\nfish\nhorse\nturtle\nfrog\nbutterfly\ntruck\ntrain\nbus\nboat\nplane\nclock\nwatch\nball\ngame\npuzzle\ntoy`;
+const blocked = new Set(['ass','asses','bastard','bitch','damn','darn','fuck','fucks','fucked','fucker','fucking','heck','hell','shit','shitty','piss','pissed','crap','bollocks','sex','sexy','porn','porno','pornography','strip','stripper','nude','naked','breast','boob','butt','butts','condom','erection','cum','orgasm','fetish','bondage','bdsm','kinky','hooker','escort','beer','vodka','whiskey','alcohol','cigarette','cigar','tobacco','weed','cannabis','marijuana','vape','gun','guns','rifle','pistol','bomb','grenade','knife','knives','murder','kill','killer','suicide','die','death']);
+const alphaWord = (w) => /^[a-z]+$/i.test(w);
+const singleToken = (w) => !/\s/.test(w);
+const isBlocked = (w) => blocked.has(w.toLowerCase());
+let wordPool = []; let unseen = []; let seen = new Set(); let running = false; let remaining = 420; let tickHandle=null; let correct=0, passes=0;
+const $ = sel => document.querySelector(sel);
+const wordEl=$('#word'), timerEl=$('#timer'), startPauseBtn=$('#startPause'), resetBtn=$('#reset'), passBtn=$('#passBtn'), correctBtn=$('#correctBtn'), nextBtn=$('#nextBtn'), presetSel=$('#preset'), customSecs=$('#customSecs'), applyTimeBtn=$('#applyTime');
+const correctEl=$('#correct'), passesEl=$('#passes'), seenEl=$('#seen');
+const wordInput=$('#wordInput'), loadedCountEl=$('#loadedCount'), loadBtn=$('#loadWords'), shuffleBtn=$('#shuffleList'), resetSeenBtn=$('#resetSeen'), filterReport=$('#filterReport'), kidSafeToggle=$('#kidSafe');
+function formatTime(sec){const m=String(Math.floor(sec/60)).padStart(2,'0');const s=String(sec%60).padStart(2,'0');return `${m}:${s}`}
+function shuffle(arr){for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}return arr}
+function nextWord(){if(unseen.length===0){unseen=[...wordPool];shuffle(unseen);seen.clear()}const w=unseen.pop();seen.add(w);wordEl.textContent=w;seenEl.textContent=seen.size}
+function setButtonsEnabled(b){passBtn.disabled=!b;correctBtn.disabled=!b;nextBtn.disabled=!b}
+function updateTimerVisual(){timerEl.textContent=formatTime(remaining);timerEl.classList.remove('warn','critical');if(remaining<=30)timerEl.classList.add('critical');else if(remaining<=60)timerEl.classList.add('warn')}
+function startTimer(){if(tickHandle)return;tickHandle=setInterval(()=>{if(!running)return;remaining=Math.max(0,remaining-1);updateTimerVisual();if(remaining===0){running=false;clearInterval(tickHandle);tickHandle=null;setButtonsEnabled(false);startPauseBtn.textContent='Start';wordEl.textContent='⏰ Time!'}},1000)}
+function resetRound(){running=false;if(tickHandle){clearInterval(tickHandle);tickHandle=null}setButtonsEnabled(false);correct=0;passes=0;correctEl.textContent='0';passesEl.textContent='0';seen.clear();unseen=[...wordPool];shuffle(unseen);seenEl.textContent=seen.size;wordEl.textContent='Ready?';const sel=presetSel.value;remaining=(sel==='custom')?Math.max(10,Number(customSecs.value||0)):Number(sel);updateTimerVisual();startPauseBtn.textContent='Start'}
+function filterWords(lines,kidSafe=true){const keep=[],dropped=[];for(const raw of lines){const w=raw.trim();if(!w)continue;if(!singleToken(w)){dropped.push([w,'Must be a single word']);continue}if(!alphaWord(w)){dropped.push([w,'Letters A–Z only']);continue}if(kidSafe&&isBlocked(w)){dropped.push([w,'Not allowed in Kid‑Safe mode']);continue}keep.push(w)}return {keep,dropped}}
+function showFilterReport(d){if(d.length===0){filterReport.className='msg ok';filterReport.textContent='Loaded successfully. All words passed Kid‑Safe checks.';filterReport.style.display='block'}else{filterReport.className='msg warn';const list=d.map(([w,why])=>`• ${w} — ${why}`).join('\n');filterReport.innerHTML=`<strong>Some words were removed (${d.length}):</strong><br><pre class=\"small\" style=\"white-space:pre-wrap;margin:6px 0 0\">${list}</pre>`;filterReport.style.display='block'}}
+function loadFromTextarea(){const lines=wordInput.value.split(/\r?\n/);const {keep,dropped}=filterWords(lines,kidSafeToggle.checked);if(keep.length===0){filterReport.className='msg err';filterReport.textContent='No valid words to load. Please add kid‑friendly, single words (letters only).';filterReport.style.display='block';return}wordPool=keep;unseen=[...wordPool];shuffle(unseen);seen.clear();loadedCountEl.textContent=wordPool.length;seenEl.textContent=seen.size;if(!running)wordEl.textContent='Ready?';showFilterReport(dropped)}
+applyTimeBtn.addEventListener('click',()=>{remaining=(presetSel.value==='custom')?Math.max(10,Number(customSecs.value||0)):Number(presetSel.value);updateTimerVisual()});
+presetSel.addEventListener('change',e=>{customSecs.style.display=(e.target.value==='custom')?'inline-block':'none'});
+startPauseBtn.addEventListener('click',()=>{if(!running){running=true;setButtonsEnabled(true);startPauseBtn.textContent='Pause';if(seen.size===0)nextWord();startTimer()}else{running=false;startPauseBtn.textContent='Resume'}});
+resetBtn.addEventListener('click',resetRound);
+passBtn.addEventListener('click',()=>{if(!running)return;passes++;passesEl.textContent=passes;nextWord()});
+correctBtn.addEventListener('click',()=>{if(!running)return;correct++;correctEl.textContent=correct;nextWord()});
+nextBtn.addEventListener('click',()=>{if(!running)return;nextWord()});
+loadBtn.addEventListener('click',loadFromTextarea);
+shuffleBtn.addEventListener('click',()=>{shuffle(unseen);alert('Remaining words shuffled.')});
+resetSeenBtn.addEventListener('click',()=>{unseen=[...wordPool];shuffle(unseen);seen.clear();seenEl.textContent=seen.size;alert('Seen words reset.')});
+document.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();passBtn.click()}else if(e.code==='Enter'){e.preventDefault();correctBtn.click()}else if(e.key.toLowerCase()==='p'){startPauseBtn.click()}else if(e.key.toLowerCase()==='r'){resetBtn.click()}});
+(function init(){wordInput.value=defaultWords;loadFromTextarea();updateTimerVisual();setButtonsEnabled(false);if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./service-worker.js')}})})()
+</script>
+</body>
+</html>
